@@ -80,6 +80,9 @@ impl Side {
         let scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Automatic)
             .vscrollbar_policy(gtk::PolicyType::Never)
+            // Below the text rather than over it, where it would cover the last gap band
+            // and clicks meant for the scrollbar would reveal its lines.
+            .overlay_scrolling(false)
             .hexpand(true)
             .child(&view)
             .build();
