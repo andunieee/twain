@@ -1966,11 +1966,15 @@ fn rounded_stub(cr: &cairo::Context, x: f64, y0: f64, y1: f64, dir: f64) {
 /// lines on top of each other, and puts numbers at the top of the alignment padding instead
 /// of next to the text.
 fn add_line_numbers(view: &sourceview5::View, buffer: &sourceview5::Buffer, hidden: &gtk::TextTag) {
-    let renderer = sourceview5::GutterRendererText::new();
-    renderer.set_xalign(1.0);
-    renderer.set_yalign(1.0);
-    renderer.set_xpad(6);
-    renderer.add_css_class("line-numbers");
+    // Not `GutterRendererText::new()`: the binding takes the floating reference it returns
+    // as its own, so the gutter's ref_sink doesn't add one, the renderer is freed while still
+    // in the gutter, and disposing the view loops forever trying to unparent it.
+    let renderer = sourceview5::GutterRendererText::builder()
+        .xalign(1.0)
+        .yalign(1.0)
+        .xpad(6)
+        .css_classes(["line-numbers"])
+        .build();
     let digits = buffer.line_count().max(10).to_string().len();
     renderer.connect_realize(move |renderer| {
         let (width, _) = GutterRendererTextExt::measure(renderer, &"9".repeat(digits));
