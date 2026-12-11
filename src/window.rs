@@ -1170,8 +1170,8 @@ impl Window {
         self.scroll_column(1, y - page / 3.0);
     }
 
-    /// The sidebar's context menu for files (one, or those under a directory): hide them, or
-    /// show them in full or as changes only.
+    /// The sidebar's context menu for files (one, or those under a directory): hide them,
+    /// show them in full or as changes only, or stage or unstage them whole.
     ///
     /// From a project's root folder, the choice of full files or changes only is also remembered
     /// as the default for the next runs.
@@ -1201,6 +1201,20 @@ impl Window {
             };
             (mode, fs.iter().any(|f| f.has_texts()))
         };
+        // Whether any of the files has changes left to stage, and any has some to unstage.
+        let (can_stage, can_unstage) = {
+            let all = self.files.borrow();
+            let staging: Vec<_> = files
+                .iter()
+                .filter_map(|&i| all.get(i))
+                .filter(|f| f.can_stage())
+                .filter_map(|f| f.staging_state().1)
+                .collect();
+            (
+                staging.iter().any(|&s| s != git::Staging::Staged),
+                staging.iter().any(|&s| s != git::Staging::Unstaged),
+            )
+        };
         let many = files.len() > 1;
         let others_hidden = {
             let all = self.files.borrow();
@@ -1209,6 +1223,7 @@ impl Window {
                 .any(|(i, f)| f.is_folded() && !files.contains(&i))
         };
         let these = files.clone();
+        let to_stage = files.clone();
         let action = gio::SimpleAction::new_stateful(
             "mode",
             Some(glib::VariantTy::STRING),
@@ -1261,6 +1276,18 @@ impl Window {
             }
         });
         group.add_action(&unhide);
+        for (name, stage) in [("stage", true), ("unstage", false)] {
+            let action = gio::SimpleAction::new(name, None);
+            let (weak, files) = (Rc::downgrade(self), to_stage.clone());
+            action.connect_activate(move |_, _| {
+                let Some(this) = weak.upgrade() else { return };
+                let all: Vec<_> = this.files.borrow().clone();
+                for f in files.iter().filter_map(|&i| all.get(i)) {
+                    f.stage_all(stage);
+                }
+            });
+            group.add_action(&action);
+        }
 
         let menu = gio::Menu::new();
         menu.append(
@@ -1297,6 +1324,23 @@ impl Window {
             section.append(Some("Show All Files"), Some("file.unhide"));
         }
         menu.append_section(None, &section);
+
+        if can_stage || can_unstage {
+            let section = gio::Menu::new();
+            if can_stage {
+                section.append(
+                    Some(if many { "Stage All" } else { "Stage File" }),
+                    Some("file.stage"),
+                );
+            }
+            if can_unstage {
+                section.append(
+                    Some(if many { "Unstage All" } else { "Unstage File" }),
+                    Some("file.unstage"),
+                );
+            }
+            menu.append_section(None, &section);
+        }
 
         parent.insert_action_group("file", Some(&group));
         let popover = gtk::PopoverMenu::from_model(Some(&menu));

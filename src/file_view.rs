@@ -1585,7 +1585,7 @@ impl FileView {
 
     /// Whether changes can be staged and unstaged here: the new side is the working tree, and
     /// the text is all there is (not lossily decoded, not a rename).
-    fn can_stage(&self) -> bool {
+    pub fn can_stage(&self) -> bool {
         let c = &self.change;
         let intact = |content: &Content| match content {
             Content::Text(t) => !t.contains('\u{FFFD}'),
@@ -1611,7 +1611,22 @@ impl FileView {
             true => (&c.new, &chunk.new),
             false => (&c.old, &chunk.old),
         };
-        let text = diff::revise(index.text(), target.text(), range);
+        self.set_index(target, diff::revise(index.text(), target.text(), range));
+    }
+
+    /// Stages or unstages the whole file at once, like [`Self::stage`] does one change.
+    pub fn stage_all(&self, stage: bool) {
+        if !self.can_stage() {
+            return;
+        }
+        let c = &self.change;
+        let target = if stage { &c.new } else { &c.old };
+        self.set_index(target, target.text().to_string());
+    }
+
+    /// Writes `text`, revised towards `target`, as this file's index entry.
+    fn set_index(&self, target: &Content, text: String) {
+        let c = &self.change;
         // A file that's entirely gone from the index rather than empty in it.
         let removed = text.is_empty() && matches!(target, Content::Missing);
         let root = std::path::PathBuf::from(&*self.shared.root.borrow());
